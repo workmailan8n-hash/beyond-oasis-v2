@@ -1,9 +1,21 @@
-// OgreLevelScene — Beyond Oasis Ogre Boss Fight
-// 320x224 logical canvas, zoomed 3x in index.html
-
-const GROUND_Y = 160;      // Y where ground begins (entities stand on this line)
-const SCENE_W  = 320;
-const SCENE_H  = 224;
+// ROM-accurate constants
+const FPS            = 60;
+const PLAYER_SPEED   = 3;    // px/frame
+const DIAG_MULT      = 0.707;
+const ATK_FRAMES     = 12;   // frames attack hitbox is active
+const ROLL_SPEED     = 6;    // px/frame
+const ROLL_FRAMES    = 16;
+const ROLL_IFRAMES   = 14;   // invincibility during roll
+const PLAYER_IFRAMES = 60;   // invincibility after being hit
+const OGRE_SPEED     = 1;    // px/frame
+const OGRE_ATK_RANGE = 48;
+const OGRE_ATK_CD    = 90;   // frames between ogre attacks
+const GROUND_Y       = 162;  // Y where characters stand
+const BOUNDS_L       = 12;
+const BOUNDS_R       = 308;
+const BOUNDS_T       = 140;
+const BOUNDS_B       = 218;
+const W = 320, H = 224;
 
 export default class OgreLevelScene extends Phaser.Scene {
   constructor() {
@@ -11,897 +23,903 @@ export default class OgreLevelScene extends Phaser.Scene {
   }
 
   create() {
-    // Launch UI overlay
     this.scene.launch('OgreUIScene');
 
-    // ── Background (static render texture) ──────────────────────────────────
     this._buildBackground();
-
-    // ── Input ────────────────────────────────────────────────────────────────
-    this.keys = {
-      left:   this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
-      right:  this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
-      up:     this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
-      down:   this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S),
-      attack: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.J),
-      roll:   this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.K),
-    };
-
-    // ── Player (Ali) ─────────────────────────────────────────────────────────
+    this._setupInput();
     this._initPlayer();
-
-    // ── Ogre boss ────────────────────────────────────────────────────────────
     this._initOgre();
-
-    // ── Soldiers ────────────────────────────────────────────────────────────
     this._initSoldiers();
 
-    // ── Hit-effect particles ─────────────────────────────────────────────────
-    this.hitFx = [];
+    // Hit FX and soldier drawing layer
+    this.soldierGfx = this.add.graphics().setDepth(45);
+    this.fxGfx      = this.add.graphics().setDepth(100);
 
-    // ── Damage numbers ───────────────────────────────────────────────────────
+    this.hitFx   = [];
     this.dmgNums = [];
 
-    // ── Graphics layers ─────────────────────────────────────────────────────
-    // Entities layer is handled by sprites; we need a layer for soldiers
-    // (drawn with Graphics) and for VFX.
-    this.soldierGfx = this.add.graphics();
-    this.fxGfx      = this.add.graphics();
-
-    // ── Notify UI of initial HPs ─────────────────────────────────────────────
-    this.time.delayedCall(80, () => {
-      this.events.emit('player-hp', this.player.hp, this.player.maxHp);
-      this.events.emit('ogre-hp', this.ogre.hp, this.ogre.maxHp);
-    });
-
-    // Victory / defeat flags
     this._gameOver = false;
     this._victory  = false;
+
+    // Emit initial HP values once UI scene is ready
+    this.time.delayedCall(80, () => {
+      this.events.emit('player-hp', this.player.hp, this.player.maxHp);
+      this.events.emit('ogre-hp',   this.ogre.hp,   this.ogre.maxHp);
+    });
   }
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // BACKGROUND
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── BACKGROUND ──────────────────────────────────────────────────────────────
 
   _buildBackground() {
-    const rt = this.add.renderTexture(0, 0, SCENE_W, SCENE_H);
+    const rt = this.add.renderTexture(0, 0, W, H).setDepth(0);
     const g  = this.make.graphics({ add: false });
 
-    // Sky
-    g.fillStyle(0x6CBCE8);
-    g.fillRect(0, 0, SCENE_W, GROUND_Y);
+    // Sky gradient (fill two bands)
+    g.fillStyle(0x5AB8DC);
+    g.fillRect(0, 0, W, GROUND_Y);
+    g.fillStyle(0x74C8E8, 0.5);
+    g.fillRect(0, 0, W, Math.floor(GROUND_Y / 2));
 
-    // Distant horizon haze band
-    g.fillStyle(0x8DCDE8, 0.4);
-    g.fillRect(0, GROUND_Y - 12, SCENE_W, 12);
+    // Horizon haze
+    g.fillStyle(0x9AD8EE, 0.35);
+    g.fillRect(0, GROUND_Y - 14, W, 14);
 
-    // ── Trees — left cluster ─────────────────────────────────────────────────
-    this._drawTree(g, 10, GROUND_Y, 18, 36);
-    this._drawTree(g, 28, GROUND_Y, 14, 28);
-
-    // ── Trees — right cluster ────────────────────────────────────────────────
-    this._drawTree(g, 295, GROUND_Y, 20, 38);
-    this._drawTree(g, 310, GROUND_Y, 14, 28);
-
-    // ── Background building (thatched hut, right-center) ─────────────────────
-    // Hut body — bamboo-textured wall
-    const hutX = 200, hutY = GROUND_Y - 50, hutW = 80, hutH = 50;
-    g.fillStyle(0xB8965A);
-    g.fillRect(hutX, hutY, hutW, hutH);
-    // Bamboo vertical stripes
-    g.fillStyle(0xA07840);
-    for (let bx = hutX + 8; bx < hutX + hutW; bx += 8) {
-      g.fillRect(bx, hutY, 2, hutH);
+    // Far hills
+    g.fillStyle(0x70A830, 0.5);
+    g.fillRect(0, GROUND_Y - 20, W, 20);
+    // Hill bumps
+    g.fillStyle(0x80B838, 0.6);
+    for (const [hx, hr] of [[30,14],[90,10],[150,16],[220,11],[280,13]]) {
+      g.fillEllipse(hx, GROUND_Y - 18, hr * 2, 18);
     }
-    // Hut shadow / base
-    g.fillStyle(0x8A6030);
-    g.fillRect(hutX, hutY + hutH - 4, hutW, 4);
-    // Thatched roof — layered triangles
-    const rBase = hutY + 4;
-    // Bottom layer
-    g.fillStyle(0xD4AA44);
-    g.fillTriangle(hutX - 6, rBase, hutX + hutW + 6, rBase, hutX + hutW / 2, rBase - 28);
-    // Middle layer
-    g.fillStyle(0xBC9030);
-    g.fillTriangle(hutX - 2, rBase - 6, hutX + hutW + 2, rBase - 6, hutX + hutW / 2, rBase - 28);
-    // Top layer
-    g.fillStyle(0xD4AA44);
-    g.fillTriangle(hutX + 4, rBase - 12, hutX + hutW - 4, rBase - 12, hutX + hutW / 2, rBase - 28);
-    // Roof ridge cap
-    g.fillStyle(0x8A6020);
-    g.fillRect(hutX + hutW / 2 - 2, rBase - 30, 4, 6);
+
+    // ── Left tree cluster ────────────────────────────────────────────────────
+    this._drawTree(g,  12, GROUND_Y, 22, 42);
+    this._drawTree(g,  36, GROUND_Y, 15, 30);
+    this._drawTree(g,   2, GROUND_Y, 10, 20);
+
+    // ── Right tree cluster ───────────────────────────────────────────────────
+    this._drawTree(g, 300, GROUND_Y, 20, 38);
+    this._drawTree(g, 316, GROUND_Y, 13, 26);
+    this._drawTree(g, 308, GROUND_Y,  8, 16);
+
+    // ── Thatched hut (right-center background) ───────────────────────────────
+    const hx = 192, hy = GROUND_Y - 58, hw = 90, hh = 58;
+
+    // Shadow
+    g.fillStyle(0x000000, 0.18);
+    g.fillRect(hx + 5, hy + 5, hw, hh);
+
+    // Bamboo wall
+    g.fillStyle(0xC49055);
+    g.fillRect(hx, hy, hw, hh);
+    // Vertical bamboo stripes
+    for (let bx = hx; bx < hx + hw; bx += 9) {
+      g.fillStyle(0xA87038);
+      g.fillRect(bx, hy, 1, hh);
+      g.fillStyle(0xD4A870);
+      g.fillRect(bx + 1, hy, 1, hh);
+    }
+    // Base shadow
+    g.fillStyle(0x8A5C28);
+    g.fillRect(hx, hy + hh - 5, hw, 5);
+
+    // Door
+    g.fillStyle(0x221008);
+    g.fillRect(hx + 36, hy + 30, 18, hh - 30);
+    // Door frame
+    g.fillStyle(0x7A4C24);
+    g.fillRect(hx + 34, hy + 28, 2, hh - 28);
+    g.fillRect(hx + 54, hy + 28, 2, hh - 28);
+
     // Window
-    g.fillStyle(0x3A2808);
-    g.fillRect(hutX + 20, hutY + 14, 14, 14);
-    g.fillStyle(0x5A3810);
-    g.fillRect(hutX + 21, hutY + 15, 5, 5);
+    g.fillStyle(0x221008);
+    g.fillRect(hx + 10, hy + 16, 16, 14);
+    g.fillStyle(0x4A3010);
+    g.fillRect(hx + 11, hy + 17, 7, 5);
+    g.fillRect(hx + 18, hy + 22, 6, 5);
 
-    // ── Fence posts ─────────────────────────────────────────────────────────
-    const fenceY = GROUND_Y - 16;
-    g.fillStyle(0x8A6030);
-    for (let fx = 60; fx < 190; fx += 22) {
-      // Post
-      g.fillRect(fx, fenceY, 3, 16);
-      // Rail
+    // Thatched roof
+    const rBase = hy + 10;
+    const rTip  = rBase - 38;
+    const rMid  = hx + hw / 2;
+
+    g.fillStyle(0xD0A830);
+    g.fillTriangle(hx - 10, rBase, hx + hw + 10, rBase, rMid, rTip);
+    // Thatch layer lines
+    for (let tl = 1; tl < 6; tl++) {
+      const frac = tl / 6;
+      const ly1 = rBase - frac * (rBase - rTip);
+      const lx1 = hx - 10 + frac * (rMid - (hx - 10));
+      const lx2 = hx + hw + 10 - frac * ((hx + hw + 10) - rMid);
+      g.fillStyle(0xB89020, 0.7);
+      g.fillRect(lx1, ly1 - 1, lx2 - lx1, 2);
     }
-    // Horizontal rail connecting posts
-    g.fillStyle(0xA07840);
-    g.fillRect(60, fenceY + 5, 130, 2);
-    g.fillRect(60, fenceY + 11, 130, 2);
+    // Roof highlight
+    g.fillStyle(0xF0CC50, 0.4);
+    g.fillTriangle(rMid - 5, rBase - 22, rMid + 5, rBase - 22, rMid, rTip);
+    // Ridge cap
+    g.fillStyle(0x886010);
+    g.fillRect(rMid - 3, rTip - 4, 6, 6);
+    // Eave shadow
+    g.fillStyle(0x000000, 0.15);
+    g.fillRect(hx - 10, rBase, hw + 20, 4);
+
+    // ── Wooden fence (mid-left) ──────────────────────────────────────────────
+    const fy = GROUND_Y - 16;
+    // Rails
+    g.fillStyle(0x9A7040);
+    g.fillRect(60, fy + 4, 118, 3);
+    g.fillRect(60, fy + 9, 118, 3);
+    // Posts
+    for (let fx = 60; fx <= 178; fx += 20) {
+      g.fillStyle(0x7A5020);
+      g.fillRect(fx - 2, fy - 3, 5, 20);
+      g.fillStyle(0xBC8A50);
+      g.fillRect(fx - 1, fy - 3, 1, 20);
+    }
 
     // ── Ground ───────────────────────────────────────────────────────────────
-    // Base sand
-    g.fillStyle(0xC8A068);
-    g.fillRect(0, GROUND_Y, SCENE_W, SCENE_H - GROUND_Y);
+    // Main sandy layer
+    g.fillStyle(0xC4A060);
+    g.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+    // Darker mid
+    g.fillStyle(0xAE8E50);
+    g.fillRect(0, GROUND_Y + 22, W, H - GROUND_Y - 22);
+    // Darkest bottom
+    g.fillStyle(0x9A7A40);
+    g.fillRect(0, GROUND_Y + 44, W, H - GROUND_Y - 44);
 
-    // Subtle ground texture rows
-    g.fillStyle(0xB89050);
-    for (let ty = GROUND_Y + 6; ty < SCENE_H; ty += 10) {
-      g.fillRect(0, ty, SCENE_W, 1);
+    // Horizontal texture lines
+    g.fillStyle(0xB89858, 0.4);
+    for (let ty = GROUND_Y + 4; ty < H; ty += 9) {
+      g.fillRect(0, ty, W, 1);
     }
 
-    // Scattered ground dots
-    g.fillStyle(0xB08850);
-    const dots = [
-      [30,168],[55,175],[90,182],[120,170],[155,185],[190,173],[225,180],
-      [260,168],[290,176],[42,192],[78,198],[140,194],[200,200],[270,195],
-      [15,185],[305,188],[68,210],[180,208],[240,212],[100,215],[160,219],
-    ];
-    for (const [dx, dy] of dots) {
-      g.fillRect(dx, dy, 2, 1);
-    }
-    // Some larger pebbles
-    g.fillStyle(0xA07848);
-    const pebbles = [[45,178],[110,190],[220,185],[280,200],[70,205],[195,215]];
-    for (const [px, py] of pebbles) {
-      g.fillRect(px, py, 3, 2);
+    // Ground edge (where sky meets dirt)
+    g.fillStyle(0x8A6830);
+    g.fillRect(0, GROUND_Y, W, 3);
+    g.fillStyle(0x6A4E1A);
+    g.fillRect(0, GROUND_Y, W, 1);
+
+    // Grass tufts along edge
+    g.fillStyle(0x52941A);
+    for (const tx of [6, 24, 68, 108, 148, 196, 238, 275, 306]) {
+      g.fillRect(tx,     GROUND_Y - 5, 1, 5);
+      g.fillRect(tx + 2, GROUND_Y - 7, 1, 7);
+      g.fillRect(tx + 4, GROUND_Y - 4, 1, 4);
     }
 
-    // Ground edge highlight
-    g.fillStyle(0xDCBE88);
-    g.fillRect(0, GROUND_Y, SCENE_W, 2);
+    // Pebbles / dirt marks
+    g.fillStyle(0x9A7040);
+    for (const [mx, my] of [
+      [18,172],[52,181],[88,175],[130,190],[165,178],
+      [200,185],[248,173],[290,183],[38,198],[84,203],
+      [144,199],[202,204],[264,197],[34,212],[98,217],
+      [176,214],[258,210],
+    ]) {
+      g.fillRect(mx, my, 3, 1);
+      g.fillRect(mx + 1, my + 1, 2, 1);
+    }
 
-    rt.draw(g);
+    // Larger stones
+    g.fillStyle(0x907858);
+    for (const [sx, sy] of [[58,187],[142,194],[228,190],[76,207],[193,212]]) {
+      g.fillEllipse(sx, sy, 8, 4);
+    }
+
+    rt.draw(g, 0, 0);
     g.destroy();
   }
 
-  _drawTree(g, cx, groundY, canopyR, trunkH) {
-    const trunkX = cx - 3;
-    const trunkY = groundY - trunkH;
-    // Shadow
-    g.fillStyle(0x000000, 0.15);
-    g.fillEllipse(cx, groundY, canopyR * 1.6, 6);
+  _drawTree(g, cx, groundY, radius, height) {
     // Trunk
-    g.fillStyle(0x6B4010);
-    g.fillRect(trunkX, trunkY, 6, trunkH);
-    g.fillStyle(0x4A2C08);
-    g.fillRect(trunkX, trunkY, 2, trunkH);
-    // Foliage outer
-    g.fillStyle(0x2A6010);
-    g.fillCircle(cx, trunkY - canopyR * 0.4, canopyR);
-    // Foliage mid
-    g.fillStyle(0x388018);
-    g.fillCircle(cx - 3, trunkY - canopyR * 0.55, canopyR * 0.72);
-    // Foliage highlight
-    g.fillStyle(0x4A9A22);
-    g.fillCircle(cx - 2, trunkY - canopyR * 0.65, canopyR * 0.45);
-    // Dark top
-    g.fillStyle(0x1A4008);
-    g.fillCircle(cx, trunkY - canopyR * 0.7, canopyR * 0.3);
+    const trunkW = Math.max(3, Math.floor(radius * 0.35));
+    g.fillStyle(0x6B4020);
+    g.fillRect(cx - Math.floor(trunkW / 2), groundY - Math.floor(height * 0.25), trunkW, Math.floor(height * 0.25));
+    // Shadow circle
+    g.fillStyle(0x285A08, 0.4);
+    g.fillCircle(cx + 2, groundY - height * 0.5, radius * 0.85);
+    // Main canopy
+    g.fillStyle(0x3A7A1A);
+    g.fillCircle(cx, groundY - height * 0.55, radius);
+    // Highlight
+    g.fillStyle(0x4A9A2A, 0.7);
+    g.fillCircle(cx - Math.floor(radius * 0.25), groundY - height * 0.65, Math.floor(radius * 0.6));
+    // Top highlight
+    g.fillStyle(0x5AB030, 0.4);
+    g.fillCircle(cx - Math.floor(radius * 0.15), groundY - height * 0.75, Math.floor(radius * 0.35));
   }
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // PLAYER
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── INPUT ────────────────────────────────────────────────────────────────────
+
+  _setupInput() {
+    const K = Phaser.Input.Keyboard.KeyCodes;
+    this.keys = {
+      left:    this.input.keyboard.addKey(K.A),
+      right:   this.input.keyboard.addKey(K.D),
+      up:      this.input.keyboard.addKey(K.W),
+      down:    this.input.keyboard.addKey(K.S),
+      left2:   this.input.keyboard.addKey(K.LEFT),
+      right2:  this.input.keyboard.addKey(K.RIGHT),
+      up2:     this.input.keyboard.addKey(K.UP),
+      down2:   this.input.keyboard.addKey(K.DOWN),
+      attack:  this.input.keyboard.addKey(K.J),
+      attack2: this.input.keyboard.addKey(K.Z),
+      roll:    this.input.keyboard.addKey(K.K),
+      roll2:   this.input.keyboard.addKey(K.X),
+    };
+    this._prevAttack = false;
+    this._prevRoll   = false;
+  }
+
+  // ── PLAYER ───────────────────────────────────────────────────────────────────
 
   _initPlayer() {
     this.player = {
-      x: 60,
-      y: GROUND_Y,
-      hp: 6,
-      maxHp: 6,
-      speed: 85,
-      facing: 1,           // 1 = right, -1 = left
-      state: 'idle',       // idle / walk / attack / roll / hurt / dead
-      attackTimer: 0,
-      attackDuration: 280,
-      attackHitActive: false,
-      attackHitUsed: false,
+      x: 70, y: GROUND_Y,
+      hp: 6, maxHp: 6,
+      state: 'idle',  // idle | walk | attack | roll | hurt | dead
+      facing: 1,       // 1=right, -1=left
+      atkTimer: 0,
       rollTimer: 0,
-      rollDuration: 300,
-      rollDx: 0,
-      invTimer: 0,
-      invDuration: 1000,
+      iTimer: 0,       // general invincibility timer
       hurtTimer: 0,
-      hurtDuration: 200,
-      _prevAttack: false,
-      _prevRoll: false,
-      shadowY: 0,
+      rollDx: 0, rollDy: 0,
+      atkHitbox: null, // null or {x,y,w,h} in world coords
+      hitEnemies: new Set(),
     };
 
-    const p = this.player;
-    p.sprite = this.add.sprite(p.x, p.y, 'ali_sheet', 'ali_idle_0');
-    p.sprite.setOrigin(0.5, 1.0);
-    p.sprite.setScale(0.38);
-    p.sprite.play('ali_idle');
+    this.aliSprite = this.add.sprite(this.player.x, this.player.y, 'ali_sheet')
+      .setOrigin(0.5, 1.0)
+      .setScale(0.42)
+      .setDepth(50)
+      .play('ali_idle');
 
-    p.sprite.on('animationcomplete', (anim) => {
+    this.aliShadow = this.add.ellipse(this.player.x, this.player.y + 2, 26, 7, 0x000000, 0.25)
+      .setDepth(49);
+
+    // Return to idle when attack animation ends
+    this.aliSprite.on('animationcomplete', (anim) => {
       if (anim.key === 'ali_attack') {
-        p.state = 'idle';
-        p.attackHitActive = false;
-        p.sprite.play('ali_idle');
+        if (this.player.state === 'attack') {
+          this.player.state = 'idle';
+          this.player.atkTimer = 0;
+          this.player.atkHitbox = null;
+          this.aliSprite.play('ali_idle');
+        }
       }
     });
   }
 
-  _updatePlayer(delta) {
-    const p    = this.player;
-    const keys = this.keys;
-    const dt   = delta / 1000;
-
-    if (p.state === 'dead') return;
-
-    // Timers
-    if (p.invTimer   > 0) p.invTimer   -= delta;
-    if (p.hurtTimer  > 0) p.hurtTimer  -= delta;
-    if (p.attackTimer > 0) p.attackTimer -= delta;
-    if (p.rollTimer  > 0) p.rollTimer  -= delta;
-
-    // Resolve hurt
-    if (p.state === 'hurt' && p.hurtTimer <= 0) {
-      p.state = 'idle';
-    }
-
-    const attackPress = Phaser.Input.Keyboard.JustDown(keys.attack);
-    const rollPress   = Phaser.Input.Keyboard.JustDown(keys.roll);
-
-    // Attack input
-    if (p.state === 'idle' || p.state === 'walk') {
-      if (attackPress) {
-        p.state = 'attack';
-        p.attackTimer = p.attackDuration;
-        p.attackHitActive = true;
-        p.attackHitUsed = false;
-        p.sprite.play('ali_attack', true);
-        _playWhoosh();
-        return;
-      }
-      // Roll input
-      if (rollPress) {
-        p.state = 'roll';
-        p.rollTimer = p.rollDuration;
-        const dx = (keys.right.isDown ? 1 : 0) - (keys.left.isDown ? 1 : 0);
-        p.rollDx = dx !== 0 ? dx : p.facing;
-        p.sprite.play('ali_walk', true);
-        return;
-      }
-    }
-
-    // Attack in progress
-    if (p.state === 'attack') {
-      if (p.attackTimer <= 0) {
-        p.state = 'idle';
-        p.attackHitActive = false;
-        p.sprite.play('ali_idle', true);
-      }
-      return;
-    }
-
-    // Roll in progress
-    if (p.state === 'roll') {
-      p.x += p.rollDx * 160 * dt;
-      if (p.rollTimer <= 0) {
-        p.state = 'idle';
-        p.sprite.play('ali_idle', true);
-      }
-      p.x = Phaser.Math.Clamp(p.x, 12, SCENE_W - 12);
-      p.sprite.setFlipX(p.rollDx < 0);
-      _syncSpritePos(p);
-      return;
-    }
-
-    // Hurt state movement (knockback)
-    if (p.state === 'hurt') {
-      _syncSpritePos(p);
-      return;
-    }
-
-    // ── Normal movement ──────────────────────────────────────────────────────
-    let dx = 0, dy = 0;
-    if (keys.left.isDown)  { dx -= 1; p.facing = -1; }
-    if (keys.right.isDown) { dx += 1; p.facing =  1; }
-    if (keys.up.isDown)    dy -= 1;
-    if (keys.down.isDown)  dy += 1;
-
-    // Normalize diagonal
-    if (dx !== 0 && dy !== 0) { dx *= 0.707; dy *= 0.707; }
-
-    if (dx !== 0 || dy !== 0) {
-      p.x += dx * p.speed * dt;
-      p.y += dy * p.speed * dt * 0.5; // vertical movement is foreshortened
-      p.state = 'walk';
-      if (!p.sprite.anims.isPlaying || p.sprite.anims.currentAnim?.key !== 'ali_walk') {
-        p.sprite.play('ali_walk', true);
-      }
-    } else {
-      p.state = 'idle';
-      if (!p.sprite.anims.isPlaying || p.sprite.anims.currentAnim?.key !== 'ali_idle') {
-        p.sprite.play('ali_idle', true);
-      }
-    }
-
-    // Clamp to arena
-    p.x = Phaser.Math.Clamp(p.x, 16, SCENE_W - 16);
-    p.y = Phaser.Math.Clamp(p.y, GROUND_Y - 30, GROUND_Y + 40);
-
-    // Flip sprite based on facing
-    p.sprite.setFlipX(p.facing < 0);
-
-    // Flash when invincible
-    if (p.invTimer > 0) {
-      p.sprite.setAlpha(Math.floor(p.invTimer / 100) % 2 === 0 ? 0.4 : 1.0);
-    } else {
-      p.sprite.setAlpha(1.0);
-    }
-
-    _syncSpritePos(p);
-  }
-
-  _playerGetHit(damage, fromX) {
-    const p = this.player;
-    if (p.invTimer > 0 || p.state === 'dead' || p.state === 'roll') return false;
-
-    p.hp = Math.max(0, p.hp - damage);
-    p.invTimer  = p.invDuration;
-    p.hurtTimer = p.hurtDuration;
-    p.state = 'hurt';
-
-    // Knockback away from attacker
-    const kbDir = p.x > fromX ? 1 : -1;
-    p.x += kbDir * 18;
-    p.x = Phaser.Math.Clamp(p.x, 16, SCENE_W - 16);
-
-    // Red tint flash
-    p.sprite.setTint(0xff4444);
-    this.time.delayedCall(200, () => {
-      if (p.sprite) p.sprite.clearTint();
-    });
-
-    this.events.emit('player-hp', p.hp, p.maxHp);
-    _playThud();
-
-    if (p.hp <= 0) {
-      p.state = 'dead';
-      p.sprite.play('ali_idle', true);
-      p.sprite.setTint(0x880000);
-      this.time.delayedCall(600, () => this._showGameOver());
-    }
-
-    return true;
-  }
-
-  _getPlayerHitbox() {
-    const p = this.player;
-    if (p.state !== 'attack' || !p.attackHitActive) return null;
-
-    const reach = 42;
-    const hx = p.facing > 0 ? p.x : p.x - reach;
-    return { x: hx, y: p.y - 55, w: reach, h: 40 };
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // OGRE BOSS
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── OGRE ─────────────────────────────────────────────────────────────────────
 
   _initOgre() {
     this.ogre = {
-      x: 270,
-      y: GROUND_Y - 2,
-      hp: 20,
-      maxHp: 20,
-      speed: 36,
-      facing: -1,           // starts facing left (toward player)
-      state: 'idle',        // idle / walk / attack / hurt / dead
-      attackTimer: 0,
-      attackDuration: 700,
-      attackCooldown: 0,
-      attackCooldownMax: 1800,
+      x: 265, y: GROUND_Y,
+      hp: 20, maxHp: 20,
+      state: 'walk',  // idle | walk | attack | hurt | dead
+      facing: -1,      // starts facing left toward player
+      atkTimer: 0,
+      atkCd: 0,
       hurtTimer: 0,
-      hurtDuration: 320,
-      aiTimer: 0,
-      aiDecideInterval: 800,
+      dying: false,
+      dyingTimer: 0,
     };
 
-    const o = this.ogre;
-    o.sprite = this.add.sprite(o.x, o.y, 'ogre_sheet', 'ogre_walk_0');
-    o.sprite.setOrigin(0.5, 1.0);
-    o.sprite.setScale(0.52);
-    o.sprite.play('ogre_idle');
+    this.ogreSprite = this.add.sprite(this.ogre.x, this.ogre.y, 'ogre_sheet')
+      .setOrigin(0.5, 1.0)
+      .setScale(0.50)
+      .setDepth(51)
+      .play('ogre_walk');
 
-    o.sprite.on('animationcomplete', (anim) => {
-      if (anim.key === 'ogre_attack') {
-        o.state = 'idle';
-        o.attackCooldown = o.attackCooldownMax;
-        o.sprite.play('ogre_idle');
-      }
-      if (anim.key === 'ogre_hurt') {
-        o.state = 'idle';
-        o.sprite.play('ogre_idle');
+    this.ogreShadow = this.add.ellipse(this.ogre.x, this.ogre.y + 2, 44, 11, 0x000000, 0.25)
+      .setDepth(49);
+
+    // When ogre attack animation ends, transition back to idle
+    this.ogreSprite.on('animationcomplete', (anim) => {
+      if (anim.key === 'ogre_attack' && this.ogre.state === 'attack') {
+        this.ogre.state = 'idle';
+        this.ogre.atkCd = OGRE_ATK_CD;
+        this.ogreSprite.play('ogre_idle');
       }
     });
   }
 
-  _updateOgre(delta) {
-    const o = this.ogre;
-    const p = this.player;
-    const dt = delta / 1000;
-
-    if (o.state === 'dead') return;
-
-    if (o.attackCooldown > 0) o.attackCooldown -= delta;
-    if (o.hurtTimer > 0)      o.hurtTimer -= delta;
-    if (o.aiTimer > 0)        o.aiTimer   -= delta;
-
-    // Resolve hurt
-    if (o.state === 'hurt' && o.hurtTimer <= 0) {
-      o.state = 'idle';
-      o.sprite.play('ogre_idle');
-    }
-
-    if (o.state === 'attack' || o.state === 'hurt') {
-      _syncSpritePos(o);
-      return;
-    }
-
-    const dist = Math.abs(p.x - o.x);
-
-    // Attack range check
-    const attackRange = 70;
-    if (dist < attackRange && o.attackCooldown <= 0 && p.state !== 'dead') {
-      o.state = 'attack';
-      o.attackTimer = o.attackDuration;
-      o.sprite.play('ogre_attack', true);
-
-      // Screen shake for ogre attack
-      this.cameras.main.shake(180, 0.005);
-      _playThud();
-
-      // Check hit on player slightly after attack starts
-      this.time.delayedCall(280, () => {
-        if (o.state !== 'dead' && p.state !== 'dead') {
-          const currentDist = Math.abs(p.x - o.x);
-          if (currentDist < attackRange + 20) {
-            this._playerGetHit(1, o.x);
-          }
-        }
-      });
-
-      _syncSpritePos(o);
-      return;
-    }
-
-    // Walk toward player
-    if (p.state !== 'dead' && dist > 30) {
-      const dir = p.x > o.x ? 1 : -1;
-      o.x += dir * o.speed * dt;
-      o.facing = dir;
-      if (!o.sprite.anims.isPlaying || o.sprite.anims.currentAnim?.key !== 'ogre_walk') {
-        o.sprite.play('ogre_walk', true);
-      }
-    } else {
-      if (!o.sprite.anims.isPlaying || o.sprite.anims.currentAnim?.key === 'ogre_walk') {
-        o.sprite.play('ogre_idle', true);
-      }
-    }
-
-    o.x = Phaser.Math.Clamp(o.x, 20, SCENE_W - 20);
-    o.sprite.setFlipX(o.facing > 0);
-    _syncSpritePos(o);
-  }
-
-  _ogreGetHit() {
-    const o = this.ogre;
-    if (o.state === 'dead') return false;
-
-    o.hp = Math.max(0, o.hp - 1);
-
-    // White flash stagger
-    o.sprite.setTint(0xffffff);
-    this.time.delayedCall(120, () => {
-      if (o.sprite) o.sprite.clearTint();
-    });
-
-    if (o.hp <= 0) {
-      o.state = 'dead';
-      o.sprite.play('ogre_hurt', true);
-      o.sprite.setTint(0x884400);
-      this.cameras.main.shake(350, 0.012);
-      this.events.emit('ogre-hp', 0, o.maxHp);
-      this.time.delayedCall(900, () => this._showVictory());
-      return true;
-    }
-
-    // Stagger
-    o.state = 'hurt';
-    o.hurtTimer = o.hurtDuration;
-    o.attackCooldown = Math.max(o.attackCooldown, 600);
-    o.sprite.play('ogre_hurt', true);
-
-    this.events.emit('ogre-hp', o.hp, o.maxHp);
-    return true;
-  }
-
-  _getOgreHitbox() {
-    const o = this.ogre;
-    if (o.state !== 'attack') return null;
-    const reach = 65;
-    const hx = o.facing < 0 ? o.x - reach : o.x;
-    return { x: hx, y: o.y - 80, w: reach, h: 55 };
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // SOLDIERS
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── SOLDIERS ──────────────────────────────────────────────────────────────────
 
   _initSoldiers() {
-    this.soldiers = [
-      this._makeSoldier(-20, GROUND_Y, 1,  800),
-      this._makeSoldier(-50, GROUND_Y, 1, 2200),
-    ];
-  }
+    this.soldiers = [];
 
-  _makeSoldier(x, y, dir, spawnDelay) {
-    return {
-      x,
-      y,
-      hp: 3,
-      maxHp: 3,
-      speed: 50,
-      facing: dir,
-      state: 'spawning',    // spawning / walk / attack / hurt / dead
-      spawnTimer: spawnDelay,
-      attackTimer: 0,
-      attackDuration: 400,
-      attackCooldown: 0,
-      attackCooldownMax: 1400,
-      hurtTimer: 0,
-      hurtDuration: 200,
-      invTimer: 0,
-      walkFrame: 0,
-      walkTimer: 0,
-    };
-  }
-
-  _updateSoldiers(delta) {
-    for (const s of this.soldiers) {
-      this._updateSoldier(s, delta);
-    }
-  }
-
-  _updateSoldier(s, delta) {
-    const p  = this.player;
-    const dt = delta / 1000;
-
-    if (s.state === 'dead') return;
-
-    // Spawn delay
-    if (s.state === 'spawning') {
-      s.spawnTimer -= delta;
-      if (s.spawnTimer <= 0) {
-        s.state = 'walk';
-        s.x = -20;
-      }
-      return;
-    }
-
-    if (s.attackCooldown > 0) s.attackCooldown -= delta;
-    if (s.hurtTimer > 0)      s.hurtTimer -= delta;
-    if (s.invTimer > 0)       s.invTimer   -= delta;
-
-    if (s.state === 'hurt' && s.hurtTimer <= 0) s.state = 'walk';
-    if (s.state === 'attack') {
-      s.attackTimer -= delta;
-      if (s.attackTimer <= 0) {
-        s.state = 'walk';
-        s.attackCooldown = s.attackCooldownMax;
-      }
-      return;
-    }
-
-    const dist = Math.abs(p.x - s.x);
-
-    // Attack check
-    if (dist < 22 && s.attackCooldown <= 0 && p.state !== 'dead') {
-      s.state = 'attack';
-      s.attackTimer = s.attackDuration;
-      // Check hit slightly after swing starts
-      this.time.delayedCall(180, () => {
-        if (s.state !== 'dead' && p.state !== 'dead') {
-          const cd = Math.abs(p.x - s.x);
-          if (cd < 28) this._playerGetHit(1, s.x);
-        }
+    const spawnSoldier = (startX, delay) => {
+      this.time.delayedCall(delay, () => {
+        if (this._gameOver || this._victory) return;
+        this.soldiers.push({
+          x: startX, y: GROUND_Y,
+          hp: 3, maxHp: 3,
+          state: 'walk',
+          facing: 1,
+          atkTimer: 0,
+          atkCd: 0,
+          hurtTimer: 0,
+          alpha: 1,
+          dying: false,
+          dyingTimer: 0,
+          walkPhase: Math.random() * Math.PI * 2,
+        });
       });
-      return;
-    }
+    };
 
-    // Chase player
-    if (p.state !== 'dead') {
-      const dir = p.x > s.x ? 1 : -1;
-      s.facing = dir;
-      s.x += dir * s.speed * dt;
-      // Walk animation tick
-      s.walkTimer += delta;
-      if (s.walkTimer > 180) { s.walkTimer = 0; s.walkFrame = (s.walkFrame + 1) % 4; }
-    }
-
-    s.x = Phaser.Math.Clamp(s.x, -10, SCENE_W + 10);
-    s.y = GROUND_Y;
+    spawnSoldier(-20,  800);
+    spawnSoldier(-40, 2400);
   }
 
-  _soldierGetHit(s) {
-    if (s.state === 'dead' || s.invTimer > 0) return false;
-
-    s.hp--;
-    s.invTimer = 400;
-    s.hurtTimer = s.hurtDuration;
-    s.state = 'hurt';
-
-    if (s.hp <= 0) {
-      s.state = 'dead';
-    }
-    return true;
-  }
-
-  _drawSoldiers() {
-    const g = this.soldierGfx;
-    g.clear();
-
-    for (const s of this.soldiers) {
-      if (s.state === 'spawning' || s.state === 'dead') continue;
-
-      const { x, y, facing, state, walkFrame, hp, invTimer } = s;
-
-      // Depth sort relative to other entities — draw behind ogre if further back
-      // (Handled by draw order; soldiers drawn before player/ogre sprites)
-
-      const alpha = (state === 'hurt' && Math.floor(invTimer / 80) % 2 === 0) ? 0.4 : 1.0;
-      g.setAlpha(alpha);
-
-      // Shadow
-      g.fillStyle(0x000000, 0.2);
-      g.fillEllipse(x, y, 18, 5);
-
-      // Body bob based on walk frame
-      const bob = (state === 'walk') ? (walkFrame % 2 === 0 ? 0 : -1) : 0;
-      const bY = y - bob;
-
-      // Legs
-      g.fillStyle(0x2244AA);
-      if (state === 'walk') {
-        const legSway = (walkFrame % 4 < 2) ? 2 : -2;
-        g.fillRect(x - 4, bY - 10, 3, 10);    // left leg
-        g.fillRect(x + 1,  bY - 10 + legSway, 3, 10); // right leg
-      } else {
-        g.fillRect(x - 4, bY - 10, 3, 10);
-        g.fillRect(x + 1,  bY - 10, 3, 10);
-      }
-      // Feet
-      g.fillStyle(0x442200);
-      g.fillRect(x - 5 + (facing > 0 ? 0 : 1), bY - 1, 5, 2);
-      g.fillRect(x,      bY - 1, 5, 2);
-
-      // Torso — blue armor
-      g.fillStyle(0x2255CC);
-      g.fillRect(x - 5, bY - 20, 10, 10);
-
-      // Armor highlight
-      g.fillStyle(0x4488EE);
-      g.fillRect(x - 4, bY - 19, 3, 4);
-
-      // Shoulder pads
-      g.fillStyle(0x1133AA);
-      g.fillRect(x - 7, bY - 20, 3, 5);
-      g.fillRect(x + 4,  bY - 20, 3, 5);
-
-      // Sword arm
-      if (state === 'attack') {
-        const swingOffset = facing > 0 ? 12 : -12;
-        g.fillStyle(0xCCCCCC);
-        g.fillRect(x + (facing > 0 ? 5 : -14), bY - 22, 2, 12); // blade
-        g.fillStyle(0x888800);
-        g.fillRect(x + (facing > 0 ? 3 : -10), bY - 24, 6, 3);  // guard
-      } else {
-        // Sword at side
-        g.fillStyle(0xCCCCCC);
-        const sOff = facing > 0 ? 6 : -7;
-        g.fillRect(x + sOff, bY - 22, 2, 10);
-        g.fillStyle(0x888800);
-        g.fillRect(x + sOff - 2, bY - 24, 6, 3);
-      }
-
-      // Helmet
-      g.fillStyle(0x1133AA);
-      g.fillRect(x - 5, bY - 29, 10, 9);
-      // Visor
-      g.fillStyle(0x000000, 0.6);
-      g.fillRect(x - 4, bY - 26, 8, 4);
-      // Helmet crest
-      g.fillStyle(0xCC2222);
-      g.fillRect(x - 2, bY - 33, 4, 5);
-
-      // HP pip dots above head
-      for (let hi = 0; hi < s.maxHp; hi++) {
-        g.fillStyle(hi < hp ? 0x44FF44 : 0x224422);
-        g.fillRect(x - 4 + hi * 4, bY - 38, 3, 3);
-      }
-    }
-
-    g.setAlpha(1.0);
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // HIT DETECTION
-  // ══════════════════════════════════════════════════════════════════════════
-
-  _checkHits() {
-    const playerHitbox = this._getPlayerHitbox();
-    const p = this.player;
-
-    if (playerHitbox && !p.attackHitUsed) {
-      // Player hits Ogre
-      const o = this.ogre;
-      if (o.state !== 'dead') {
-        const oBox = {
-          x: o.x - 32, y: o.y - 90, w: 64, h: 90,
-        };
-        if (_rectOverlap(playerHitbox, oBox)) {
-          if (this._ogreGetHit()) {
-            p.attackHitUsed = true;
-            this._spawnHitFx(o.x, o.y - 60, 0xFFFFAA, 8);
-          }
-        }
-      }
-
-      // Player hits soldiers
-      for (const s of this.soldiers) {
-        if (s.state === 'dead' || s.state === 'spawning') continue;
-        const sBox = { x: s.x - 8, y: s.y - 32, w: 16, h: 32 };
-        if (_rectOverlap(playerHitbox, sBox)) {
-          if (this._soldierGetHit(s)) {
-            p.attackHitUsed = true;
-            this._spawnHitFx(s.x, s.y - 20, 0xFFFF44, 5);
-          }
-        }
-      }
-    }
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // HIT EFFECTS
-  // ══════════════════════════════════════════════════════════════════════════
-
-  _spawnHitFx(x, y, color, size) {
-    this.hitFx.push({
-      x, y, color, size,
-      timer: 280, maxTimer: 280,
-      alpha: 1,
-      angle: Math.random() * Math.PI * 2,
-    });
-    _playWhoosh();
-  }
-
-  _updateHitFx(delta) {
-    for (let i = this.hitFx.length - 1; i >= 0; i--) {
-      const fx = this.hitFx[i];
-      fx.timer -= delta;
-      fx.y     -= 0.025 * delta;
-      fx.alpha  = Math.max(0, fx.timer / fx.maxTimer);
-      if (fx.timer <= 0) this.hitFx.splice(i, 1);
-    }
-  }
-
-  _drawHitFx() {
-    const g = this.fxGfx;
-    g.clear();
-    for (const fx of this.hitFx) {
-      g.fillStyle(fx.color, fx.alpha);
-      g.fillCircle(fx.x, fx.y, fx.size * fx.alpha);
-      for (let s = 0; s < 5; s++) {
-        const ang = fx.angle + (s / 5) * Math.PI * 2;
-        const len = fx.size * 2.2 * fx.alpha;
-        const sx  = fx.x + Math.cos(ang) * len * 0.25;
-        const sy  = fx.y + Math.sin(ang) * len * 0.25;
-        const ex  = fx.x + Math.cos(ang) * len;
-        const ey  = fx.y + Math.sin(ang) * len;
-        g.lineStyle(1, fx.color, fx.alpha);
-        g.lineBetween(sx, sy, ex, ey);
-      }
-    }
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // DEPTH SORTING  (sprites on Y axis)
-  // ══════════════════════════════════════════════════════════════════════════
-
-  _depthSort() {
-    const p = this.player;
-    const o = this.ogre;
-
-    // Set depth by Y position so lower = drawn on top
-    p.sprite.setDepth(p.y);
-    o.sprite.setDepth(o.y);
-    // soldiers are drawn graphics layer; force it above background
-    this.soldierGfx.setDepth(150);
-    this.fxGfx.setDepth(200);
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // GAME STATE
-  // ══════════════════════════════════════════════════════════════════════════
-
-  _showVictory() {
-    if (this._victory) return;
-    this._victory = true;
-    this.events.emit('victory');
-  }
-
-  _showGameOver() {
-    if (this._gameOver) return;
-    this._gameOver = true;
-    this.events.emit('gameover');
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // MAIN UPDATE
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── UPDATE LOOP ───────────────────────────────────────────────────────────────
 
   update(time, delta) {
     if (this._gameOver || this._victory) return;
+    const dt = delta / (1000 / FPS); // frame-delta at 60fps = 1.0
 
-    this._updatePlayer(delta);
-    this._updateOgre(delta);
-    this._updateSoldiers(delta);
-    this._checkHits();
-    this._updateHitFx(delta);
-    this._drawSoldiers();
-    this._drawHitFx();
-    this._depthSort();
+    this._updatePlayer(dt);
+    this._updateOgre(dt);
+    this._updateSoldiers(dt, time);
+    this._updateFx(dt);
+    this._updateDmgNums(dt);
+    this._doDepthSort();
   }
-}
 
-// ── Module-level helpers ─────────────────────────────────────────────────────
+  // ── PLAYER UPDATE ─────────────────────────────────────────────────────────────
 
-function _syncSpritePos(entity) {
-  entity.sprite.setPosition(entity.x, entity.y);
-}
+  _updatePlayer(dt) {
+    const p = this.player;
+    const k = this.keys;
+    if (p.state === 'dead') return;
 
-function _rectOverlap(a, b) {
-  return !(
-    a.x + a.w < b.x ||
-    b.x + b.w < a.x ||
-    a.y + a.h < b.y ||
-    b.y + b.h < a.y
-  );
-}
+    // Tick timers
+    if (p.atkTimer  > 0) p.atkTimer  -= dt;
+    if (p.rollTimer > 0) p.rollTimer -= dt;
+    if (p.iTimer    > 0) p.iTimer    -= dt;
+    if (p.hurtTimer > 0) p.hurtTimer -= dt;
 
-function _playWhoosh() {
-  try {
-    if (window._audioCtx && window._whooshBuffer) {
-      const src = window._audioCtx.createBufferSource();
-      src.buffer = window._whooshBuffer;
-      src.connect(window._audioCtx.destination);
-      src.start();
+    const atkDown  = k.attack.isDown  || k.attack2.isDown;
+    const rollDown = k.roll.isDown    || k.roll2.isDown;
+    const goLeft   = k.left.isDown   || k.left2.isDown;
+    const goRight  = k.right.isDown  || k.right2.isDown;
+    const goUp     = k.up.isDown     || k.up2.isDown;
+    const goDown   = k.down.isDown   || k.down2.isDown;
+
+    // Hurt takes priority — can't act while staggered
+    if (p.hurtTimer > 0) {
+      p.state = 'hurt';
+
+    } else if (p.rollTimer > 0) {
+      // Rolling
+      p.state = 'roll';
+      p.x = Phaser.Math.Clamp(p.x + p.rollDx * ROLL_SPEED * dt, BOUNDS_L, BOUNDS_R);
+      p.y = Phaser.Math.Clamp(p.y + p.rollDy * ROLL_SPEED * dt, BOUNDS_T, BOUNDS_B);
+
+    } else if (p.atkTimer > 0) {
+      // Mid-attack
+      p.state = 'attack';
+      // Hitbox active during first half of swing
+      if (p.atkTimer > ATK_FRAMES * 0.5) {
+        const ox = p.facing === 1 ? 31 : -(31 + 20);
+        p.atkHitbox = { x: p.x + ox, y: p.y - 56, w: 20, h: 44 };
+      } else {
+        p.atkHitbox = null;
+      }
+
+    } else {
+      // Free to accept new input
+      p.atkHitbox = null;
+
+      if (atkDown && !this._prevAttack) {
+        // Start attack
+        p.state    = 'attack';
+        p.atkTimer = ATK_FRAMES;
+        p.hitEnemies.clear();
+        this.aliSprite.play('ali_attack');
+        this._playSound('whoosh');
+
+      } else if (rollDown && !this._prevRoll) {
+        // Start roll in movement direction (default: forward)
+        let dx = goRight ? 1 : goLeft ? -1 : p.facing;
+        let dy = goDown ? 0.5 : goUp ? -0.5 : 0;
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        p.rollDx = dx / len;
+        p.rollDy = dy / len;
+        p.rollTimer = ROLL_FRAMES;
+        p.iTimer    = Math.max(p.iTimer, ROLL_IFRAMES);
+        p.state     = 'roll';
+
+      } else {
+        // Normal movement
+        let dx = 0, dy = 0;
+        if (goLeft)  dx -= PLAYER_SPEED;
+        if (goRight) dx += PLAYER_SPEED;
+        if (goUp)    dy -= PLAYER_SPEED;
+        if (goDown)  dy += PLAYER_SPEED;
+        if (dx !== 0 && dy !== 0) { dx *= DIAG_MULT; dy *= DIAG_MULT; }
+
+        p.x = Phaser.Math.Clamp(p.x + dx * dt, BOUNDS_L, BOUNDS_R);
+        p.y = Phaser.Math.Clamp(p.y + dy * dt, BOUNDS_T, BOUNDS_B);
+
+        if (dx !== 0) p.facing = dx > 0 ? 1 : -1;
+        p.state = (dx !== 0 || dy !== 0) ? 'walk' : 'idle';
+      }
     }
-  } catch (e) {}
-}
 
-function _playThud() {
-  try {
-    if (window._audioCtx && window._thudBuffer) {
-      const src = window._audioCtx.createBufferSource();
-      src.buffer = window._thudBuffer;
-      src.connect(window._audioCtx.destination);
-      src.start();
+    this._prevAttack = atkDown;
+    this._prevRoll   = rollDown;
+
+    // Check hits while hitbox is live
+    if (p.atkHitbox) {
+      this._checkPlayerHits();
     }
-  } catch (e) {}
+
+    this._syncAliSprite();
+  }
+
+  _syncAliSprite() {
+    const p  = this.player;
+    const sp = this.aliSprite;
+
+    sp.setPosition(p.x, p.y);
+    sp.setFlipX(p.facing === -1);
+
+    // Animation selection
+    const cur = sp.anims.currentAnim?.key;
+    if (p.state === 'attack') {
+      if (cur !== 'ali_attack') sp.play('ali_attack');
+    } else if (p.state === 'walk' || p.state === 'roll') {
+      if (cur !== 'ali_walk') sp.play('ali_walk');
+    } else {
+      if (cur !== 'ali_idle') sp.play('ali_idle');
+    }
+
+    // Invincibility flicker (alternate every 4 frames)
+    const flicker = p.iTimer > 0 && Math.floor(p.iTimer / 4) % 2 === 1;
+    sp.setVisible(!flicker);
+
+    // Hurt tint
+    if (p.hurtTimer > 0) {
+      sp.setTint(0xFF4444);
+    } else {
+      sp.clearTint();
+    }
+
+    // Shadow follows sprite
+    this.aliShadow.setPosition(p.x, p.y + 2);
+    this.aliShadow.setVisible(!flicker);
+  }
+
+  _checkPlayerHits() {
+    const p  = this.player;
+    const hb = p.atkHitbox;
+
+    // Hit ogre
+    if (!p.hitEnemies.has('ogre') && this.ogre.state !== 'dead' && !this.ogre.dying) {
+      const o    = this.ogre;
+      const oBox = { x: o.x - 32, y: o.y - 110, w: 64, h: 110 };
+      if (this._aabb(hb, oBox)) {
+        p.hitEnemies.add('ogre');
+        this._damageOgre(1);
+        this._spawnHitFx(o.x, o.y - 60);
+        this._playSound('thud');
+      }
+    }
+
+    // Hit soldiers
+    for (let i = 0; i < this.soldiers.length; i++) {
+      const s   = this.soldiers[i];
+      const key = 'sol_' + i;
+      if (s.state === 'dead' || p.hitEnemies.has(key)) continue;
+      const sBox = { x: s.x - 11, y: s.y - 40, w: 22, h: 40 };
+      if (this._aabb(hb, sBox)) {
+        p.hitEnemies.add(key);
+        s.hp--;
+        s.hurtTimer = 12;
+        this._spawnHitFx(s.x, s.y - 20);
+        this._playSound('thud');
+        if (s.hp <= 0) {
+          s.state      = 'dead';
+          s.dying      = true;
+          s.dyingTimer = 30;
+          this._spawnDmgNum(s.x, s.y - 48, 'KO!', 0xFF8888);
+        } else {
+          this._spawnDmgNum(s.x, s.y - 40, '-1', 0xFFCC44);
+        }
+      }
+    }
+  }
+
+  // ── OGRE UPDATE ───────────────────────────────────────────────────────────────
+
+  _updateOgre(dt) {
+    const o = this.ogre;
+    const p = this.player;
+
+    // Handle death fade
+    if (o.dying) {
+      o.dyingTimer -= dt;
+      const a = Math.max(0, o.dyingTimer / 60);
+      this.ogreSprite.setAlpha(a);
+      this.ogreShadow.setAlpha(a * 0.25);
+      if (o.dyingTimer <= 0) {
+        o.state = 'dead';
+        this.ogreSprite.setVisible(false);
+        this.ogreShadow.setVisible(false);
+        this._checkVictory();
+      }
+      return;
+    }
+
+    if (o.state === 'dead') return;
+
+    // Tick timers
+    if (o.hurtTimer > 0) o.hurtTimer -= dt;
+    if (o.atkCd    > 0) o.atkCd    -= dt;
+
+    if (o.state === 'attack') {
+      // Animation drives attack; check hit window at frame 3 (the swing frame)
+      const frameIdx = this.ogreSprite.anims.currentFrame?.index ?? 0;
+      if (frameIdx >= 3) {
+        // Active hit window
+        const atkBox = {
+          x: o.facing === 1 ? o.x + 8 : o.x - 68,
+          y: o.y - 90,
+          w: 60, h: 90,
+        };
+        if (p.state !== 'dead' && p.iTimer <= 0) {
+          const pBox = { x: p.x - 14, y: p.y - 64, w: 28, h: 64 };
+          if (this._aabb(atkBox, pBox)) {
+            this._damagePlayer(1);
+          }
+        }
+      }
+      // animationcomplete callback handles transition back to idle
+      return;
+    }
+
+    if (o.hurtTimer > 0) {
+      // Staggered — stand still
+      if (o.state !== 'hurt') {
+        o.state = 'hurt';
+        this.ogreSprite.play('ogre_idle');
+      }
+      this._syncOgreSprite();
+      return;
+    }
+
+    const dx   = p.x - o.x;
+    const dist = Math.abs(dx);
+
+    if (o.atkCd <= 0 && dist < OGRE_ATK_RANGE && p.state !== 'dead') {
+      // Begin attack
+      o.state  = 'attack';
+      o.facing = dx >= 0 ? 1 : -1;
+      this.ogreSprite.play('ogre_attack');
+      this.cameras.main.shake(200, 0.005);
+
+    } else if (dist > 20 && p.state !== 'dead') {
+      // Walk toward player
+      const dir = dx >= 0 ? 1 : -1;
+      o.facing = dir;
+      o.x = Phaser.Math.Clamp(o.x + dir * OGRE_SPEED * dt, BOUNDS_L, BOUNDS_R);
+      if (o.state !== 'walk') {
+        o.state = 'walk';
+        this.ogreSprite.play('ogre_walk');
+      }
+
+    } else {
+      // Stand idle
+      if (o.state !== 'idle') {
+        o.state = 'idle';
+        this.ogreSprite.play('ogre_idle');
+      }
+    }
+
+    this._syncOgreSprite();
+  }
+
+  _syncOgreSprite() {
+    const o = this.ogre;
+    this.ogreSprite.setPosition(o.x, o.y);
+    this.ogreSprite.setFlipX(o.facing === 1);
+
+    // Hurt flash (white)
+    if (o.hurtTimer > 0 && Math.floor(o.hurtTimer / 3) % 2 === 0) {
+      this.ogreSprite.setTint(0xFFFFFF);
+    } else {
+      this.ogreSprite.clearTint();
+    }
+
+    this.ogreShadow.setPosition(o.x, o.y + 2);
+  }
+
+  _damageOgre(amount) {
+    const o = this.ogre;
+    if (o.state === 'dead' || o.dying) return;
+
+    o.hp -= amount;
+    o.hurtTimer = 18;
+    this.events.emit('ogre-hp', Math.max(0, o.hp), o.maxHp);
+    this._spawnDmgNum(o.x, o.y - 120, '-' + amount, 0xFF4444);
+
+    if (o.hp <= 0) {
+      // Start death sequence
+      o.dying      = true;
+      o.dyingTimer = 60;
+      o.state      = 'dead';
+      this.ogreSprite.play('ogre_idle'); // freeze in idle pose while fading
+      this.cameras.main.shake(300, 0.012);
+      this._spawnDmgNum(o.x, o.y - 130, 'DOWN!', 0xFF2222);
+    }
+  }
+
+  _damagePlayer(amount) {
+    const p = this.player;
+    if (p.state === 'dead' || p.iTimer > 0) return;
+
+    p.hp -= amount;
+    p.iTimer    = PLAYER_IFRAMES;
+    p.hurtTimer = 12;
+    this.cameras.main.shake(180, 0.008);
+    this.events.emit('player-hp', Math.max(0, p.hp), p.maxHp);
+
+    if (p.hp <= 0) {
+      p.state = 'dead';
+      this.aliSprite.setTint(0xFF2222);
+      this.time.delayedCall(1800, () => {
+        if (!this._gameOver) {
+          this._gameOver = true;
+          this.events.emit('gameover');
+        }
+      });
+    }
+  }
+
+  // ── SOLDIERS UPDATE ───────────────────────────────────────────────────────────
+
+  _updateSoldiers(dt, time) {
+    const p = this.player;
+    this.soldierGfx.clear();
+
+    for (const sol of this.soldiers) {
+      // Death fade
+      if (sol.dying) {
+        sol.dyingTimer -= dt;
+        sol.alpha = Math.max(0, sol.dyingTimer / 30);
+        if (sol.dyingTimer <= 0) {
+          sol.state = 'dead';
+          this._checkVictory();
+        }
+      }
+
+      if (sol.state === 'dead' && !sol.dying) continue;
+
+      // Tick timers
+      if (sol.hurtTimer > 0) sol.hurtTimer -= dt;
+      if (sol.atkCd    > 0) sol.atkCd    -= dt;
+
+      if (sol.state !== 'dead') {
+        const ddx  = p.x - sol.x;
+        const dist = Math.abs(ddx);
+        const dir  = ddx >= 0 ? 1 : -1;
+        sol.facing = dir;
+
+        if (dist > 20) {
+          sol.state = 'walk';
+          sol.x = Phaser.Math.Clamp(sol.x + dir * 1.5 * dt, BOUNDS_L, BOUNDS_R);
+        } else {
+          sol.state = 'idle';
+          if (sol.atkCd <= 0 && p.iTimer <= 0 && p.state !== 'dead') {
+            this._damagePlayer(1);
+            sol.atkCd = 78;
+          }
+        }
+      }
+
+      this._drawSoldier(this.soldierGfx, sol, time);
+    }
+  }
+
+  _drawSoldier(g, sol, time) {
+    if (!sol.dying && sol.state === 'dead') return;
+
+    const a   = sol.alpha ?? 1;
+    const x   = Math.round(sol.x);
+    const y   = Math.round(sol.y);
+    const fl  = sol.facing === -1;
+
+    // Slight bob when walking
+    const bob = sol.state === 'walk' ? Math.sin((time / 120) + sol.walkPhase) * 1.2 : 0;
+    const ty  = y + Math.round(bob); // top reference
+
+    // Boots
+    g.fillStyle(0x111120, a);
+    g.fillRect(x - 7, ty - 2, 6, 4);
+    g.fillRect(x + 1, ty - 2, 6, 4);
+
+    // Legs
+    g.fillStyle(0x1A3388, a);
+    g.fillRect(x - 6, ty - 14, 5, 14);
+    g.fillRect(x + 1, ty - 14, 5, 14);
+
+    // Body / chest plate
+    g.fillStyle(0x2244AA, a);
+    g.fillRect(x - 8, ty - 32, 16, 18);
+    // Chest highlight
+    g.fillStyle(0x3355CC, a * 0.6);
+    g.fillRect(x - 6, ty - 30, 5, 14);
+
+    // Belt
+    g.fillStyle(0x886622, a);
+    g.fillRect(x - 8, ty - 16, 16, 3);
+
+    // Left arm
+    g.fillStyle(0x2244AA, a);
+    g.fillRect(x - 12, ty - 30, 5, 12);
+    // Right arm
+    g.fillRect(x + 7, ty - 30, 5, 12);
+
+    // Sword (held in leading hand based on facing)
+    g.fillStyle(0xBBBBBB, a);
+    if (!fl) {
+      // Facing right: sword in left hand extended forward (right)
+      g.fillRect(x + 10, ty - 36, 2, 16);
+      g.fillStyle(0x886622, a);
+      g.fillRect(x + 8,  ty - 30, 6, 2);  // crossguard
+    } else {
+      // Facing left: sword in right hand extended forward (left)
+      g.fillRect(x - 12, ty - 36, 2, 16);
+      g.fillStyle(0x886622, a);
+      g.fillRect(x - 14, ty - 30, 6, 2);
+    }
+
+    // Neck
+    g.fillStyle(0xC09060, a);
+    g.fillRect(x - 3, ty - 36, 6, 5);
+
+    // Helmet
+    g.fillStyle(0x1A3388, a);
+    g.fillRect(x - 7, ty - 46, 14, 12);
+    // Helmet ridge
+    g.fillStyle(0x4466CC, a);
+    g.fillRect(x - 1, ty - 49, 2, 4);
+    // Visor slit
+    g.fillStyle(0x223355, a);
+    g.fillRect(x - 5, ty - 43, 10, 3);
+
+    // Hurt flash
+    if (sol.hurtTimer > 0 && Math.floor(sol.hurtTimer / 3) % 2 === 0) {
+      g.fillStyle(0xFF4444, Math.min(0.7, a));
+      g.fillRect(x - 12, ty - 49, 24, 52);
+    }
+
+    // HP pips
+    for (let i = 0; i < sol.maxHp; i++) {
+      g.fillStyle(i < sol.hp ? 0x44FF44 : 0x224422, a);
+      g.fillRect(x - 9 + i * 7, ty - 55, 5, 3);
+    }
+  }
+
+  // ── VICTORY CHECK ─────────────────────────────────────────────────────────────
+
+  _checkVictory() {
+    if (this._victory || this._gameOver) return;
+    if (this.ogre.state !== 'dead') return;
+    if (this.soldiers.some(s => s.state !== 'dead')) return;
+
+    this._victory = true;
+    this.time.delayedCall(1200, () => {
+      this.events.emit('victory');
+    });
+  }
+
+  // ── HIT FX ───────────────────────────────────────────────────────────────────
+
+  _spawnHitFx(x, y) {
+    this.hitFx.push({ x, y, timer: 14, maxTimer: 14 });
+  }
+
+  _spawnDmgNum(x, y, text, color) {
+    this.dmgNums.push({
+      x, y,
+      text,
+      color,
+      timer: 40,
+      maxTimer: 40,
+      vy: -0.8,
+    });
+  }
+
+  _updateFx(dt) {
+    const g = this.fxGfx;
+    g.clear();
+
+    // Hit sparks
+    this.hitFx = this.hitFx.filter(fx => fx.timer > 0);
+    for (const fx of this.hitFx) {
+      fx.timer -= dt;
+      const t = 1 - fx.timer / fx.maxTimer;
+      const r = t * 14;
+
+      g.fillStyle(0xFFFFFF, (1 - t) * 0.9);
+      for (let a = 0; a < 6; a++) {
+        const ang = (a / 6) * Math.PI * 2 + t * 0.5;
+        const px  = fx.x + Math.cos(ang) * r;
+        const py  = fx.y + Math.sin(ang) * r;
+        g.fillRect(px - 1.5, py - 1.5, 3, 3);
+      }
+
+      g.fillStyle(0xFFCC44, (1 - t) * 0.5);
+      g.fillCircle(fx.x, fx.y, (1 - t) * 6);
+    }
+  }
+
+  _updateDmgNums(dt) {
+    this.dmgNums = this.dmgNums.filter(d => d.timer > 0);
+
+    // Remove old text objects and re-render as needed via the fxGfx
+    // We use Phaser text objects for crispness, so manage them separately
+    if (!this._dmgTextPool) this._dmgTextPool = [];
+
+    // Retire excess
+    while (this._dmgTextPool.length > this.dmgNums.length) {
+      this._dmgTextPool.pop().destroy();
+    }
+    // Grow pool
+    while (this._dmgTextPool.length < this.dmgNums.length) {
+      this._dmgTextPool.push(
+        this.add.text(0, 0, '', {
+          fontSize: '7px', fontFamily: 'monospace',
+          stroke: '#000', strokeThickness: 2,
+        }).setDepth(110).setOrigin(0.5)
+      );
+    }
+
+    for (let i = 0; i < this.dmgNums.length; i++) {
+      const d = this.dmgNums[i];
+      d.timer -= dt;
+      d.y += d.vy * dt;
+      const a = Math.min(1, d.timer / (d.maxTimer * 0.5));
+      const t = this._dmgTextPool[i];
+      t.setPosition(d.x, d.y);
+      t.setText(d.text);
+      t.setStyle({ color: '#' + d.color.toString(16).padStart(6, '0'), alpha: a });
+      t.setAlpha(a);
+    }
+  }
+
+  // ── DEPTH SORT ────────────────────────────────────────────────────────────────
+
+  _doDepthSort() {
+    // Lower Y = further from camera = lower depth
+    if (this.aliSprite)  this.aliSprite.setDepth(50  + this.player.y * 0.01);
+    if (this.ogreSprite) this.ogreSprite.setDepth(50  + this.ogre.y   * 0.01 + 0.5);
+    // Soldiers are drawn in soldierGfx at depth 45 (behind characters)
+    this.soldierGfx.setDepth(45 + this.player.y * 0.005);
+    this.fxGfx.setDepth(110);
+  }
+
+  // ── HELPERS ───────────────────────────────────────────────────────────────────
+
+  _aabb(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x &&
+           a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  _playSound(type) {
+    try {
+      const ctx = window._audioCtx;
+      if (!ctx) return;
+      const buf = type === 'whoosh' ? window._whooshBuffer : window._thudBuffer;
+      if (!buf) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start();
+    } catch (e) {}
+  }
 }
