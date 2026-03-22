@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beyond Oasis - Level 1</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #0d0d0d;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Courier New', monospace;
+      color: #cccccc;
+    }
+
+    h1 {
+      font-size: 18px;
+      color: #ffcc44;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      text-shadow: 0 0 10px #ff8800;
+    }
+
+    #game-container {
+      border: 2px solid #333;
+      box-shadow: 0 0 30px rgba(255, 140, 0, 0.2), 0 0 60px rgba(255, 140, 0, 0.05);
+      display: block;
+      line-height: 0;
+    }
+
+    #game-container canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .controls {
+      margin-top: 14px;
+      font-size: 11px;
+      color: #888;
+      text-align: center;
+      line-height: 1.8;
+    }
+
+    .controls span {
+      color: #ffcc44;
+    }
+
+    .controls .row {
+      margin: 2px 0;
+    }
+
+    .subtitle {
+      font-size: 11px;
+      color: #666;
+      margin-bottom: 8px;
+      letter-spacing: 2px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Beyond Oasis</h1>
+  <p class="subtitle">LEVEL 1 &mdash; THE GOLDEN ARMLET &nbsp;&bull;&nbsp; v2 &mdash; Original Sprites</p>
+
+  <div id="game-container"></div>
+
+  <div class="controls">
+    <div class="row">
+      <span>WASD</span> / <span>Arrows</span> &mdash; Movement
+      &nbsp;&nbsp;&nbsp;
+      <span>J</span> / <span>Z</span> &mdash; Dagger Attack
+      &nbsp;&nbsp;&nbsp;
+      <span>K</span> / <span>X</span> &mdash; Roll / Dash
+    </div>
+    <div class="row" style="color: #555; font-size: 10px;">
+      Defeat all 8 goblins to clear the stage &bull; Survive with your 6 hearts
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
