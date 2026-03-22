@@ -1,6 +1,6 @@
-import PreloadScene from './scenes/PreloadScene.js';
-import GameScene from './scenes/GameScene.js';
-import UIScene from './scenes/UIScene.js';
+import OgrePreloadScene from './scenes/OgrePreloadScene.js';
+import OgreLevelScene from './scenes/OgreLevelScene.js';
+import OgreUIScene from './scenes/OgreUIScene.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -12,7 +12,7 @@ const config = {
   antialias: false,
   roundPixels: true,
   parent: 'game-container',
-  scene: [PreloadScene, GameScene, UIScene],
+  scene: [OgrePreloadScene, OgreLevelScene, OgreUIScene],
   physics: {
     default: 'arcade',
     arcade: {
