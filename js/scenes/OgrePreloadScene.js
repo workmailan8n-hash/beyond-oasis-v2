@@ -1,216 +1,74 @@
 export default class OgrePreloadScene extends Phaser.Scene {
-  constructor() {
-    super({ key: 'OgrePreloadScene' });
-  }
+  constructor() { super({ key: 'OgrePreloadScene' }); }
 
   preload() {
-    // Loading bar background
-    this.add.rectangle(160, 112, 200, 12, 0x333333);
-    this.progressBar = this.add.rectangle(60, 112, 0, 8, 0xFFCC22);
-    this.load.on('progress', v => this.progressBar.setSize(180 * v, 8));
-
-    this.add.text(160, 90, 'BEYOND OASIS', {
-      fontSize: '12px', color: '#ffcc44', fontFamily: 'monospace',
+    this.add.rectangle(160, 102, 200, 10, 0x222222);
+    this.bar = this.add.rectangle(62, 102, 0, 6, 0xFFCC22).setOrigin(0, 0.5);
+    this.add.text(160, 85, 'BEYOND OASIS', {
+      fontSize: '10px', color: '#ffcc44', fontFamily: 'monospace'
     }).setOrigin(0.5);
-    this.add.text(160, 100, 'loading...', {
-      fontSize: '8px', color: '#888888', fontFamily: 'monospace',
-    }).setOrigin(0.5);
-
+    this.load.on('progress', v => this.bar.setSize(196 * v, 6));
     this.load.image('ali_sheet', 'extracted/Ali_transparent.png');
     this.load.image('ogre_sheet', 'extracted/Ogre_transparent.png');
   }
 
   create() {
-    this._defineAliFrames();
-    this._defineOgreFrames();
-    this._defineAnimations();
-    this._createAudio();
+    this._defOgre();
+    this._defAli();
+    this._anims();
+    this._audio();
     this.scene.start('OgreLevelScene');
   }
 
-  // ── Ali frame definitions ────────────────────────────────────────────────
-  // Sheet: 839x1185, purple bg removed
-  //
-  // Row 0  y=15  h=115 — walk right, 7 frames
-  // Row 5  y=506 h=60  — idle/standing, 5 frames
-  // Row 6  y=583 h=65  — attack swing, 4 frames
-
-  _defineAliFrames() {
-    const tex = this.textures.get('ali_sheet');
-
-    // Walk row 0
-    const walkDefs = [
-      { x: 8,   w: 60 },
-      { x: 75,  w: 62 },
-      { x: 145, w: 58 },
-      { x: 210, w: 60 },
-      { x: 278, w: 62 },
-      { x: 347, w: 58 },
-      { x: 412, w: 60 },
-    ];
-    walkDefs.forEach((f, i) => tex.add('ali_walk_' + i, 0, f.x, 15, f.w, 115));
-
-    // Idle row 5
-    const idleDefs = [
-      { x: 6,   w: 50 },
-      { x: 62,  w: 52 },
-      { x: 122, w: 54 },
-      { x: 184, w: 50 },
-      { x: 242, w: 52 },
-    ];
-    idleDefs.forEach((f, i) => tex.add('ali_idle_' + i, 0, f.x, 506, f.w, 60));
-
-    // Attack row 6
-    const atkDefs = [
-      { x: 6,   w: 58 },
-      { x: 72,  w: 64 },
-      { x: 144, w: 72 },
-      { x: 224, w: 66 },
-    ];
-    atkDefs.forEach((f, i) => tex.add('ali_atk_' + i, 0, f.x, 583, f.w, 65));
+  _defOgre() {
+    const t = this.textures.get('ogre_sheet');
+    // Row 0: 7 walk frames (y=6, h=143)
+    [{x:9,w:71},{x:105,w:69},{x:181,w:71},{x:257,w:72},{x:338,w:68},{x:411,w:68},{x:482,w:73}]
+      .forEach((f,i) => t.add('ow'+i, 0, f.x, 6, f.w, 143));
+    // Row 1: 5 idle frames (y=165, h=66)
+    [{x:5,w:65},{x:78,w:66},{x:154,w:82},{x:242,w:82},{x:336,w:78}]
+      .forEach((f,i) => t.add('oi'+i, 0, f.x, 165, f.w, 66));
+    // Row 4: 4 attack frames (y=408, h=104)
+    [{x:17,w:68},{x:94,w:56},{x:162,w:52},{x:232,w:52}]
+      .forEach((f,i) => t.add('oa'+i, 0, f.x, 408, f.w, 104));
   }
 
-  // ── Ogre frame definitions ───────────────────────────────────────────────
-  // Sheet: 640x746, purple bg removed
-  //
-  // Row 0  y=6   h=143 — 7 walk frames
-  // Row 1  y=165 h=66  — 5 idle breathing frames
-  // Row 4  y=408 h=104 — 5 attack frames
-
-  _defineOgreFrames() {
-    const tex = this.textures.get('ogre_sheet');
-
-    // Walk row 0
-    const walkDefs = [
-      { x: 9,   w: 71 },
-      { x: 105, w: 69 },
-      { x: 181, w: 71 },
-      { x: 257, w: 72 },
-      { x: 338, w: 68 },
-      { x: 411, w: 68 },
-      { x: 482, w: 73 },
-    ];
-    walkDefs.forEach((f, i) => tex.add('ogre_walk_' + i, 0, f.x, 6, f.w, 143));
-
-    // Idle row 1
-    const idleDefs = [
-      { x: 5,   w: 65 },
-      { x: 78,  w: 66 },
-      { x: 154, w: 82 },
-      { x: 242, w: 82 },
-      { x: 336, w: 78 },
-    ];
-    idleDefs.forEach((f, i) => tex.add('ogre_idle_' + i, 0, f.x, 165, f.w, 66));
-
-    // Attack row 4
-    const atkDefs = [
-      { x: 17,  w: 68  },
-      { x: 94,  w: 56  },
-      { x: 162, w: 52  },
-      { x: 232, w: 52  },
-      { x: 451, w: 167 },
-    ];
-    atkDefs.forEach((f, i) => tex.add('ogre_atk_' + i, 0, f.x, 408, f.w, 104));
+  _defAli() {
+    const t = this.textures.get('ali_sheet');
+    // Row 0: 6 walk frames (y=15, h=115)
+    [{x:0,w:110},{x:115,w:118},{x:238,w:116},{x:358,w:118},{x:478,w:116},{x:597,w:118}]
+      .forEach((f,i) => t.add('aw'+i, 0, f.x, 15, f.w, 115));
+    // Row 5: 2 idle frames (y=506, h=60)
+    t.add('ai0', 0, 0,   506, 130, 60);
+    t.add('ai1', 0, 140, 506, 130, 60);
+    // Row 6: 4 attack frames (y=583, h=65)
+    [{x:0,w:150},{x:155,w:150},{x:310,w:155},{x:470,w:160}]
+      .forEach((f,i) => t.add('aa'+i, 0, f.x, 583, f.w, 65));
   }
 
-  // ── Animation definitions ────────────────────────────────────────────────
-
-  _defineAnimations() {
+  _anims() {
     const A = this.anims;
-
-    // Ali walk
-    A.create({
-      key: 'ali_walk',
-      frames: Array.from({ length: 7 }, (_, i) => ({
-        key: 'ali_sheet', frame: 'ali_walk_' + i,
-      })),
-      frameRate: 10,
-      repeat: -1,
-    });
-
-    // Ali idle
-    A.create({
-      key: 'ali_idle',
-      frames: [
-        { key: 'ali_sheet', frame: 'ali_idle_0' },
-        { key: 'ali_sheet', frame: 'ali_idle_1' },
-      ],
-      frameRate: 3,
-      repeat: -1,
-    });
-
-    // Ali attack (plays once, fires animationcomplete)
-    A.create({
-      key: 'ali_attack',
-      frames: Array.from({ length: 4 }, (_, i) => ({
-        key: 'ali_sheet', frame: 'ali_atk_' + i,
-      })),
-      frameRate: 14,
-      repeat: 0,
-    });
-
-    // Ogre walk
-    A.create({
-      key: 'ogre_walk',
-      frames: Array.from({ length: 7 }, (_, i) => ({
-        key: 'ogre_sheet', frame: 'ogre_walk_' + i,
-      })),
-      frameRate: 8,
-      repeat: -1,
-    });
-
-    // Ogre idle (breathing)
-    A.create({
-      key: 'ogre_idle',
-      frames: Array.from({ length: 5 }, (_, i) => ({
-        key: 'ogre_sheet', frame: 'ogre_idle_' + i,
-      })),
-      frameRate: 4,
-      repeat: -1,
-    });
-
-    // Ogre attack (plays once)
-    A.create({
-      key: 'ogre_attack',
-      frames: Array.from({ length: 5 }, (_, i) => ({
-        key: 'ogre_sheet', frame: 'ogre_atk_' + i,
-      })),
-      frameRate: 10,
-      repeat: 0,
-    });
+    A.create({ key:'ogre_walk',   frameRate:8,  repeat:-1, frames:[0,1,2,3,4,5,6].map(i=>({key:'ogre_sheet',frame:'ow'+i})) });
+    A.create({ key:'ogre_idle',   frameRate:4,  repeat:-1, frames:[0,1,2,3,4].map(i=>({key:'ogre_sheet',frame:'oi'+i})) });
+    A.create({ key:'ogre_attack', frameRate:10, repeat:0,  frames:[0,1,2,3].map(i=>({key:'ogre_sheet',frame:'oa'+i})) });
+    A.create({ key:'ali_walk',    frameRate:10, repeat:-1, frames:[0,1,2,3,4,5].map(i=>({key:'ali_sheet',frame:'aw'+i})) });
+    A.create({ key:'ali_idle',    frameRate:3,  repeat:-1, frames:[0,1].map(i=>({key:'ali_sheet',frame:'ai'+i})) });
+    A.create({ key:'ali_attack',  frameRate:12, repeat:0,  frames:[0,1,2,3].map(i=>({key:'ali_sheet',frame:'aa'+i})) });
   }
 
-  // ── Web Audio synthesis (whoosh + thud) ──────────────────────────────────
-
-  _createAudio() {
+  _audio() {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       window._audioCtx = ctx;
       const sr = ctx.sampleRate;
-
-      // Whoosh — short white noise burst with pitch fall
-      const whooshDur = 0.15;
-      const wBuf = ctx.createBuffer(1, Math.ceil(sr * whooshDur), sr);
-      const wd = wBuf.getChannelData(0);
-      for (let i = 0; i < wd.length; i++) {
-        const t = i / sr;
-        wd[i] = (Math.random() * 2 - 1) * (1 - t / whooshDur) * 0.35;
-      }
-      window._whooshBuffer = wBuf;
-
-      // Thud — punchy sine decay
-      const thudDur = 0.12;
-      const tBuf = ctx.createBuffer(1, Math.ceil(sr * thudDur), sr);
-      const td = tBuf.getChannelData(0);
-      for (let i = 0; i < td.length; i++) {
-        const t = i / sr;
-        const env = Math.exp(-t * 38);
-        const f = 90 * (1 - t / thudDur);
-        td[i] = Math.sin(2 * Math.PI * f * t) * env * 0.65;
-      }
-      window._thudBuffer = tBuf;
-    } catch (e) {
-      // Audio not available
-    }
+      const wb = ctx.createBuffer(1, Math.floor(sr * 0.15), sr);
+      const wd = wb.getChannelData(0);
+      for (let i = 0; i < wd.length; i++) wd[i] = (Math.random() * 2 - 1) * (1 - i / wd.length) * 0.3;
+      window._whoosh = wb;
+      const tb = ctx.createBuffer(1, Math.floor(sr * 0.1), sr);
+      const td = tb.getChannelData(0);
+      for (let i = 0; i < td.length; i++) td[i] = Math.sin(6.28 * 80 * (i / sr)) * Math.exp(-(i / sr) * 40) * 0.6;
+      window._thud = tb;
+    } catch(e) {}
   }
 }
